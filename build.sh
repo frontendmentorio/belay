@@ -11,6 +11,10 @@
 
 set -ex
 
+# upstream's in-tree copilot extension build (extensions/copilot/.esbuild.mts)
+# requires this in CI to stamp versioning/pre-release status
+export VSCODE_QUALITY="${VSCODE_QUALITY:-stable}"
+
 . ./version.sh
 
 if [[ "${SHOULD_BUILD}" == "yes" ]]; then
