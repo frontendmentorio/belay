@@ -87,6 +87,17 @@ jobs:
         if: matrix.os_name == 'linux'
         run: sudo apt-get update -y && sudo apt-get install -y libkrb5-dev
 
+      # patchWin32DependenciesTask strips the Authenticode signature from
+      # Electron's prebuilt binaries before rcedit re-stamps them (no actual
+      # signing happens) — it spawns signtool.exe, which lives in the Windows
+      # SDK but is not on PATH for bash steps.
+      - name: Add signtool to PATH (Windows)
+        if: matrix.os_name == 'windows'
+        run: |
+          SIGNTOOL_DIR=$(ls -d "/c/Program Files (x86)/Windows Kits/10/bin/"10.0.* | sort -V | tail -1)
+          ls "${SIGNTOOL_DIR}/x64/signtool.exe"
+          cygpath -w "${SIGNTOOL_DIR}/x64" >> "${GITHUB_PATH}"
+
       - name: Clone pinned Code - OSS
         run: ./get_repo.sh
 
