@@ -1,0 +1,18 @@
+# upstream checkout (fetched by get_repo.sh)
+/vscode/
+
+# build outputs (gulp writes siblings of vscode/ into the repo root)
+/VSCode-darwin-*/
+/VSCode-linux-*/
+/VSCode-win32-*/
+/vscode-reh-*/
+/vscode-server-*/
+/assets/
+
+# packaged archives
+*.tar.gz
+*.zip
+
+# misc
+node_modules/
+.DS_Store
