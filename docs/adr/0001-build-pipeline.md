@@ -93,4 +93,73 @@ verify.
 
 ## Session-1 result
 
-_Pending first CI run — updated before session close._
+**Definition of done met: push → CI → downloadable unsigned artifact**
+(`Belay-linux-x64`, ~330 MB tar.gz-in-zip, sha256-digested, 7-day
+retention), reproduced across consecutive runs. Full build ≈ 10 min/OS on
+free runners — upstream's esbuild/tsgo pipeline is far faster than the
+40–60 min budgeted.
+
+Iteration history (all fixes config/env-level; **patch series still empty**):
+
+1. **Run 1** — all three OS jobs failed ~6 min in:
+   `extensions/copilot/.esbuild.mts` hard-requires `VSCODE_QUALITY` in CI
+   (package.json version/pre-release stamping). Fix: export
+   `VSCODE_QUALITY=stable` in `build.sh` (stable ⇒ `VSCODE_PUBLISH_COUNTER`
+   not needed).
+2. **Run 2** — **linux-x64 GREEN**, first artifact produced.
+   darwin failed at `prepareBuiltInCopilotRipgrepShim` (see blocker below);
+   windows failed at the AppxManifest step: `gulpfile.vscode.ts` reads
+   `product.win32ContextMenu[arch].clsid` unguarded and the key doesn't
+   exist in the OSS product.json. Fix: fresh context-menu CLSIDs in the
+   overlay.
+3. **Run 3** — linux green again. Windows cleared the CLSID step **and the
+   copilot SDK shim materialized on win32** (proving the SDK gap is
+   darwin-only), then failed on `spawn signtool.exe ENOENT`:
+   `patchWin32DependenciesTask` strips existing Authenticode signatures
+   from Electron's prebuilt binaries before rcedit re-stamps them (no
+   actual signing) and signtool isn't on bash's PATH on the runner. Fix:
+   put the Windows SDK signtool dir on `GITHUB_PATH` for the win32 job.
+4. **Run 4** (final for session 1) — linux green for the **third
+   consecutive run**. Windows cleared signtool and the copilot SDK shim,
+   then failed one step deeper in `patchWin32DependenciesTask`:
+   `rcedit` version-stamps every `**/*.node` in the packaged app and
+   cannot load a **darwin** native module
+   (`extensions/copilot/node_modules/@anthropic-ai/claude-agent-sdk/`
+   `vendor/audio-capture/x64-darwin/audio-capture.node`) that the copilot
+   extension vendors for all platforms. Upstream already special-cases
+   this class of problem (the glob ignores `@parcel/watcher`); the
+   cross-platform vendor dirs of the agent SDKs aren't excluded in the
+   OSS path at 1.128. Iteration stopped here deliberately — see below.
+
+**Known blocker — darwin packaging, copilot SDK (spike item, local):**
+`vscode-darwin-arm64-min` fails because the packaged app lacks
+`extensions/copilot/node_modules/@github/copilot/sdk`, which
+`prepareBuiltInCopilotRipgrepShim` requires (throws by design: built-in
+packaging must guarantee the artifact). Mechanism, verified in upstream
+source: the extension's `postinstall` (`script/postinstall.ts`)
+materializes `sdk/` into `node_modules/@github/copilot/` from the
+platform-specific `@github/copilot-{platform}-{arch}` optionalDependency;
+`packageCopilotExtensionStream` then copies the extension's production
+node_modules into the app. This works on linux and win32 in our CI —
+darwin only loses it. First suspects to test on the Mac (minutes, not
+40-min CI rounds): the osx-only `CXX=clang++ npm ci` branch in
+`prepare_vscode.sh` (our sole platform-specific install difference,
+inherited from VSCodium), then inspect
+`vscode/extensions/copilot/node_modules/@github/copilot/` after a local
+prepare and check what `getProductionDependencies('extensions/copilot')`
+returns. Note: the `scripts/code.sh` dev loop does not package, so the
+AI-enablement spike is not blocked — only full `-min` darwin builds are.
+
+**Why iteration stopped at run 4:** all remaining failures (darwin SDK
+materialization, win32 rcedit-on-darwin-natives) live in ONE subsystem —
+packaging of the in-tree copilot extension — which spike items 2–3 own
+outright, and which iterates in minutes locally vs ~20-minute CI rounds.
+The spike should pick the unified fix: either make copilot packaging
+correct on all platforms (preferred — likely a small `.moduleignore`
+extension or platform-vendor pruning, possibly upstreamable), or the
+VSCodium-style fallback of excluding the copilot extension from v0 shell
+packages (one patch; reverses the moment the spike lands enablement).
+
+Incidental finding for the rebrand backlog: `patchWin32DependenciesTask`
+hardcodes `CompanyName: 'Microsoft Corporation'` into the rcedit stamp —
+cosmetic, revisit with real branding.
